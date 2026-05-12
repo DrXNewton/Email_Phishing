@@ -62,21 +62,81 @@ with st.sidebar:
     st.markdown("## ⚙️ Settings")
     auto_refresh = st.checkbox("Auto-refresh results", value=False)
     refresh_interval = st.slider("Refresh interval (seconds)", 5, 60, 10) if auto_refresh else None
+    st.markdown("---")
+    st.markdown("## 🧪 Suspicious Email Samples")
+    st.markdown("Use the sample list to quickly load test data into the custom email analyzer.")
 
-# Fetch data
-try:
-    resp = requests.get("http://localhost:8000/analyze")
-    resp.raise_for_status()
-    data = resp.json()
-    
-    if not data:
-        st.info("📭 No emails to analyze. Send some test emails first!")
+analysis_mode = st.sidebar.radio("Analysis mode", ["MailHog inbox", "Custom email sample"], index=1)
+
+# Custom email sample inputs
+if analysis_mode == "Custom email sample":
+    st.header("🔧 Custom Email Analyzer")
+    suspicious_samples = {
+        "Urgent Account Lockout": {
+            "subject": "Your account has been locked - verify now",
+            "body": "Dear User,\n\nWe detected suspicious activity on your account. To avoid permanent suspension, please verify your account immediately by clicking here:\nhttp://malicious.example.com/verify-account\n\nThank you,\nSecurity Team"
+        },
+        "Password Reset Scam": {
+            "subject": "Password reset required immediately",
+            "body": "Hello,\n\nWe received a request to reset your password. If this was not you, confirm your identity here:\nhttp://secure-your-account.example.com/reset\n\nBest regards,\nSupport Team"
+        },
+        "Fake Invoice Notice": {
+            "subject": "Invoice overdue - please pay now",
+            "body": "Dear Customer,\n\nYour payment is past due. Download the invoice and pay immediately:\nhttp://invoice-warning.example.com/pay-now\n\nSincerely,\nBilling Department"
+        },
+        "Bank Alert Fraud": {
+            "subject": "Important bank alert: unauthorized login attempt",
+            "body": "Attention,\n\nWe detected an unauthorized login attempt to your bank account. Verify your details at:\nhttp://secure-bank.example.com/login\n\nIf you do not act within 24 hours, access will be removed."
+        }
+    }
+
+    sample_titles = list(suspicious_samples.keys())
+    selected_sample = st.selectbox("Choose a suspicious sample email", sample_titles)
+    sample_data = suspicious_samples[selected_sample]
+
+    subject_input = st.text_input("Email subject", value=sample_data["subject"])
+    body_input = st.text_area("Email body", value=sample_data["body"], height=260)
+    analyze_button = st.button("Analyze custom email")
+
+    if analyze_button:
+        try:
+            resp = requests.post(
+                "http://localhost:8000/analyze/custom",
+                json={"text": body_input, "subject": subject_input},
+                timeout=20
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            if not isinstance(data, list):
+                data = [data]
+        except Exception as e:
+            st.error(f"❌ Failed to analyze custom email: {e}")
+            st.markdown("**Make sure the backend is running:** `uvicorn main:app --reload`")
+            st.stop()
+
+        if not data:
+            st.info("📭 No results returned from custom analysis.")
+            st.stop()
+    else:
+        st.info("Select a sample or paste your own email text, then click Analyze custom email.")
         st.stop()
+
+else:
+    st.subheader("Inbox Analyzer")
+    # Fetch data
+    try:
+        resp = requests.get("http://localhost:8000/analyze")
+        resp.raise_for_status()
+        data = resp.json()
         
-except Exception as e:
-    st.error(f"❌ Failed to fetch data: {e}")
-    st.markdown("**Make sure the backend is running:** `uvicorn main:app --reload`")
-    st.stop()
+        if not data:
+            st.info("📭 No emails to analyze. Send some test emails first!")
+            st.stop()
+            
+    except Exception as e:
+        st.error(f"❌ Failed to fetch data: {e}")
+        st.markdown("**Make sure the backend is running:** `uvicorn main:app --reload`")
+        st.stop()
 
 # Main analysis
 for idx, email in enumerate(data):
@@ -210,41 +270,21 @@ for idx, email in enumerate(data):
         
         # Tab 8: Hunter.io
         with tab8:
-            col1, col2 = st.columns(2)
-            
-            with col1:
-                st.subheader("📨 Email Verification")
-                hunter_email = email.get("hunter_emails", [])
-                if hunter_email:
-                    if isinstance(hunter_email, list) and len(hunter_email) > 0:
-                        st.info(f"✉️ Found {len(hunter_email)} email(s)")
-                        for h_email in hunter_email:
-                            if "error" in h_email:
-                                st.markdown(f'<div class="alert-box">❌ {h_email["error"]}</div>', unsafe_allow_html=True)
-                            else:
-                                with st.expander(f"📧 {h_email.get('email', 'Unknown')}"):
-                                    st.json(h_email)
-                    else:
-                        st.info("ℹ️ No email verification data")
+            st.subheader("📨 Email Verification")
+            hunter_email = email.get("hunter_emails", [])
+            if hunter_email:
+                if isinstance(hunter_email, list) and len(hunter_email) > 0:
+                    st.info(f"✉️ Found {len(hunter_email)} email(s)")
+                    for h_email in hunter_email:
+                        if "error" in h_email:
+                            st.markdown(f'<div class="alert-box">❌ {h_email["error"]}</div>', unsafe_allow_html=True)
+                        else:
+                            with st.expander(f"📧 {h_email.get('email', 'Unknown')}"):
+                                st.json(h_email)
                 else:
-                    st.info("ℹ️ No Hunter.io email data available")
-            
-            with col2:
-                st.subheader("🌐 Domain Analysis")
-                hunter_domain = email.get("hunter_domains", [])
-                if hunter_domain:
-                    if isinstance(hunter_domain, list) and len(hunter_domain) > 0:
-                        st.info(f"🔗 Found {len(hunter_domain)} domain(s)")
-                        for h_domain in hunter_domain:
-                            if "error" in h_domain:
-                                st.markdown(f'<div class="alert-box">❌ {h_domain["error"]}</div>', unsafe_allow_html=True)
-                            else:
-                                with st.expander(f"🌐 {h_domain.get('domain', 'Unknown')}"):
-                                    st.json(h_domain)
-                    else:
-                        st.info("ℹ️ No domain analysis data")
-                else:
-                    st.info("ℹ️ No Hunter.io domain data available")
+                    st.info("ℹ️ No email verification data")
+            else:
+                st.info("ℹ️ No Hunter.io email data available")
         
         st.markdown("---")
         st.markdown("")  # Add spacing between emails
